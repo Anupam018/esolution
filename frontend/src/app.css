@@ -1,0 +1,56 @@
+:root{
+  --bar:#1f2933; --bar-tx:#e8edf2; --bar-mu:#9aa8b5; --acc:#f5b041;
+  color-scheme: light dark;
+}
+*{box-sizing:border-box}
+html,body,#root{height:100%;margin:0}
+body{font:14px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fff}
+.shell{display:flex;flex-direction:column;height:100%}
+.tabs{
+  display:flex;align-items:stretch;gap:2px;background:var(--bar);
+  padding:env(safe-area-inset-top,0px) 8px 0;flex:0 0 auto;overflow-x:auto;
+}
+.brand{color:var(--bar-mu);font-size:12px;letter-spacing:.08em;text-transform:uppercase;
+  align-self:center;margin-right:10px;white-space:nowrap;padding-left:6px}
+.tab{
+  font:inherit;color:var(--bar-mu);background:none;border:0;border-bottom:3px solid transparent;
+  padding:12px 14px;cursor:pointer;white-space:nowrap;min-height:44px;
+}
+.tab:hover{color:var(--bar-tx)}
+.tab.on{color:var(--bar-tx);border-bottom-color:var(--acc);font-weight:600}
+.tab:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.tab .sm{display:none}
+@media (max-width:560px){
+  .brand{display:none}
+  .tab{flex:1;text-align:center;padding:12px 8px}
+  .tab .lg{display:none}.tab .sm{display:inline}
+}
+.stage{flex:1 1 auto;min-height:0;position:relative}
+.tool-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
+
+/* ---- sync status + sign out ---- */
+.spacer{flex:1}
+.sync{align-self:center;color:var(--bar-mu);font-size:12px;white-space:nowrap;margin:0 10px}
+.sync.bad{color:#ff9d8a}
+.out{font:inherit;font-size:13px;color:var(--bar-tx);background:none;border:1px solid #4a5865;
+  border-radius:8px;padding:6px 12px;margin:6px 4px;cursor:pointer;white-space:nowrap}
+.out:hover{border-color:var(--acc)}
+@media (max-width:560px){.sync{display:none}}
+.center{display:grid;place-items:center;height:100%;color:#5b6773;padding:20px;text-align:center}
+
+/* ---- login ---- */
+.login-wrap{min-height:100%;display:grid;place-items:center;padding:20px;background:#eef1f4}
+.login{width:100%;max-width:380px;background:#fff;border:1px solid #d9e0e6;border-radius:14px;
+  padding:26px 22px;box-shadow:0 6px 24px rgba(31,41,51,.10);color:#1f2933}
+.login h1{margin:0 0 4px;font-size:22px}
+.login .sub{margin:0 0 18px;color:#5b6773;font-size:14px}
+.login label{display:block;font-size:13px;color:#5b6773;margin:12px 0 4px}
+.login input{width:100%;font:inherit;padding:10px;min-height:44px;border:1px solid #c5ced6;border-radius:8px}
+.login input:focus-visible,.login button:focus-visible{outline:2px solid #d98a00;outline-offset:1px}
+.login .go{width:100%;margin-top:18px;min-height:46px;font:inherit;font-weight:600;color:#1f2933;
+  background:#f5b041;border:0;border-radius:10px;cursor:pointer}
+.login .go:disabled{opacity:.6;cursor:wait}
+.login .note{margin:14px 0 0;font-size:13px;color:#2e7d4f}
+.login .note.err{color:#b3261e}
+.login .links{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:16px}
+.login .links button{background:none;border:0;padding:4px 0;font:inherit;font-size:13px;color:#1b5fa8;cursor:pointer;text-decoration:underline}
