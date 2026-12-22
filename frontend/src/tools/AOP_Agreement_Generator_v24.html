@@ -243,6 +243,7 @@ html,body,.sheet,.measure{-webkit-text-size-adjust:100%;text-size-adjust:100%}
     <label class="field" id="gapRow">
       <span>Blank space at top (cm, from the top edge of the page to the text)</span>
       <input id="gap" type="number" inputmode="decimal" step="0.1" min="0" max="15" value="9.5">
+      <span class="gapbtns"><button type="button" class="secondary" data-gap="gap" data-d="-0.5">&minus; 0.5 cm</button><button type="button" class="secondary" data-gap="gap" data-d="0.5">+ 0.5 cm</button></span>
     </label>
     <label class="field" id="gap2Row" style="display:none">
       <span>Blank space at top of page 2 (cm). For the second &#8377;100 stamp, before the first line of page 2</span>
@@ -260,6 +261,10 @@ html,body,.sheet,.measure{-webkit-text-size-adjust:100%;text-size-adjust:100%}
     <label class="field">
       <span>PG name</span>
       <input id="org" type="text" value="TRISHAKTI SABJI UTPADOK GHOSTI">
+    </label>
+    <label class="field">
+      <span>Block (the meeting place is written as "under ... under Paschim Medinipur District")</span>
+      <input id="block" type="text" value="Kharagpur-I">
     </label>
     <div class="grid">
       <label class="field">
@@ -286,6 +291,16 @@ html,body,.sheet,.measure{-webkit-text-size-adjust:100%;text-size-adjust:100%}
       <select id="chair"></select>
     </label>
     <div id="members"></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-text">
+    <h2 id="h-text">Settings: edit the document text</h2>
+    <p class="hint" style="margin:0 0 10px">You can change any of the text here. Parts in { } are filled from the form, for example {PG} = PG name and {BLOCK} = Block. Write **like this** for bold. A new line starts a new paragraph, and an empty box removes the paragraph.</p>
+    <div class="actions">
+      <button id="txtToggle" class="secondary" type="button">Edit the text</button>
+      <button id="txtReset" class="secondary" type="button" hidden>Restore original text</button>
+    </div>
+    <div id="txtList" hidden></div>
   </section>
 
   <p id="msg" class="msg" role="alert"></p>
@@ -362,6 +377,14 @@ html,body,.sheet,.measure{-webkit-text-size-adjust:100%;text-size-adjust:100%}
     <p class="preview-note">A4 pages. The Word file is the final layout; this preview shows where the pages break and the blank space at the top.</p>
   </section>
 </div><!-- /tabPoa -->
+
+  <section class="card" aria-labelledby="h-hist">
+    <h2 id="h-hist">Group history</h2>
+    <p class="hint" style="margin:0 0 10px">A group is added here when you download its Word file or PDF.</p>
+    <input id="histFind" type="search" placeholder="Search group name" aria-label="Search group name" style="width:100%;box-sizing:border-box">
+    <p id="histCount" class="hint" role="status"></p>
+    <ol id="histList" style="padding-left:22px;margin:0"></ol>
+  </section>
 
   <section class="card" id="backupCard" aria-labelledby="h-bk">
     <h2 id="h-bk">Your saved details</h2>
@@ -647,6 +670,7 @@ function refresh() {
 
   let text = "";
   if (!org) text = "Enter the organisation name.";
+  else if (!$("#block").value.trim()) text = "Enter the block name.";
   else if (!agree || !meet) text = "Enter both the agreement date and the meeting date.";
   else if (anyDefaultUsed && defEmpty) text = "Fill in the default address.";
   else if (dobProblem) text = dobProblem;
@@ -805,13 +829,17 @@ async function buildXml(st) {
   if (doc.getElementsByTagName("parsererror").length) throw new Error("Could not read the template.");
   const paras = Array.from(doc.getElementsByTagNameNS(W, "p"));
   const all = (re, mk) => paras.reduce((n, p) => n + paraReplaceAll(p, re, mk), 0);
+  const fmtD = (v) => st.tokens ? v : fmtDate(v);
 
   // 1) organisation name
   all(new RegExp(loose(ORG_OLD), "i"), () => st.org);
 
+  // 1b) block named in the two "Whereas" paragraphs
+  if (all(/Kharagpur\s*-\s*I(?![A-Za-z])/i, () => st.block) === 0) throw new Error("Block name was not found in the template.");
+
   // 2) dates
-  const nAgree = all(AGREE_OLD_RE, () => fmtDate(st.agree));
-  const nMeet = all(MEET_OLD_RE, () => fmtDate(st.meet));
+  const nAgree = all(AGREE_OLD_RE, () => fmtD(st.agree));
+  const nMeet = all(MEET_OLD_RE, () => fmtD(st.meet));
   if (nAgree === 0 || nMeet === 0) throw new Error("Dates were not found in the template.");
 
   // 2b) the Chairman named in the third "Whereas" paragraph is the member chosen as Chairman
@@ -843,7 +871,7 @@ async function buildXml(st) {
   let a = 0, pendingIdx = -1, pendingPara = null;
   const addrFor = (idx) => {
     const m = st.members[idx];
-    return addrText(m.custom ? m.addr : st.defAddr);
+    return st.tokens ? `{ADDRESS${idx + 1}}` : addrText(m.custom ? m.addr : st.defAddr);
   };
   const appendRun = (para, text) => {
     const runs = Array.from(para.getElementsByTagNameNS(W, "r"));
@@ -882,8 +910,9 @@ async function buildXml(st) {
       `${clean(ad.village, /^$/)}, P.O- ${clean(ad.po, /^P\.?\s*O\.?\s*[-:]?\s*/i)}, ` +
       `P.S- ${clean(ad.ps, /^P\.?\s*S\.?\s*[-:]?\s*/i)}, Dist- ${clean(ad.district, /^Dist\.?\s*[-:]?\s*/i)}, ` +
       `Pin- ${clean(ad.pin, /^Pin\s*[-:]?\s*/i)} ${clean(ad.state, /^$/)}`;
+    const regText = st.tokens ? "{PRESIDENT_ADDRESS}" : regAddr;
     const nReg = all(/(registered\s+address\s+of\s+this\s+AOP\s+shall\s+be\s+at\s+)[\s\S]*?West\s*Bengal/i,
-      (m) => m[1] + regAddr);
+      (m) => m[1] + regText);
     if (nReg === 0) throw new Error("Registered address (clause 1) was not found in the template.");
   }
 
@@ -967,6 +996,11 @@ async function buildXml(st) {
 
   // 8) top space (stamp paper)
   const body = doc.getElementsByTagNameNS(W, "body")[0];
+  const page2Para = directChildren(body, "p").find((p) => p.textContent.replace(/\s+/g, " ").trim().startsWith(PAGE2_ANCHOR));
+  const textParas = editableParas(body);
+  // the lone "." above the title is left out (kept in textParas so saved edits keep their numbers)
+  if (textParas[0] && textParas[0].textContent.trim() === ".") body.removeChild(textParas[0]);
+  if (!st.tokens) applyTextEdits(doc, textParas, st);
   const kids = directChildren(body);
   const sect = directChildren(body, "sectPr").pop();
   {
@@ -1000,11 +1034,142 @@ async function buildXml(st) {
   body.insertBefore(spacer(spacerTwips(gap), false), body.firstChild);
 
   if (st.stamp === "200") {
-    const anchor = directChildren(body, "p").find((p) => p.textContent.replace(/\s+/g, " ").trim().startsWith(PAGE2_ANCHOR));
+    let anchor = page2Para;
+    if (anchor && !anchor.parentNode) anchor = directChildren(body, "p").find((p) => p.textContent.trim() && textParas.indexOf(p) < 0);
     if (!anchor) throw new Error("Page 2 start was not found in the template.");
     body.insertBefore(spacer(spacerTwips(st.gap2 || st.gap), true), anchor);
   }
-  return { zip, doc };
+  return { zip, doc, textParas };
+}
+
+/* ---------- editable text ---------- */
+const TEXT_KEY = "aop-agreement-text-v1";
+let TEXT_EDITS = {};
+try { TEXT_EDITS = JSON.parse(localStorage.getItem(TEXT_KEY) || "{}") || {}; } catch (_) { TEXT_EDITS = {}; }
+
+function editableParas(body) {
+  return directChildren(body, "p").filter((p) => p.textContent.trim() !== "" && !p.getElementsByTagNameNS(W, "drawing").length);
+}
+function tokenValues(st) {
+  const chair = st.members[st.chair] || st.members[0];
+  const a = chair.custom ? chair.addr : st.defAddr;
+  const v = {
+    PG: st.org, BLOCK: st.block, AGREEMENT_DATE: fmtDate(st.agree), MEETING_DATE: fmtDate(st.meet),
+    PRESIDENT: chair.name, PRESIDENT_VILLAGE: a.village.trim(),
+    PRESIDENT_ADDRESS: `${a.village.trim()}, P.O- ${a.po.trim()}, P.S- ${a.ps.trim()}, Dist- ${a.district.trim()}, Pin- ${a.pin.trim()} ${a.state.trim()}`
+  };
+  st.members.forEach((m, i) => {
+    v["NAME" + (i + 1)] = m.name; v["REL" + (i + 1)] = m.rel; v["GUARDIAN" + (i + 1)] = m.guardian;
+    v["AGE" + (i + 1)] = String(st.ages[i]); v["ADDRESS" + (i + 1)] = addrText(m.custom ? m.addr : st.defAddr);
+  });
+  return v;
+}
+function applyTextEdits(doc, paras, st) {
+  const keys = Object.keys(TEXT_EDITS);
+  if (!keys.length) return;
+  const values = tokenValues(st);
+  const make = (n) => doc.createElementNS(W, "w:" + n);
+  keys.forEach((key) => {
+    const p = paras[Number(key)];
+    if (!p || !p.parentNode) return;
+    const firstRun = p.getElementsByTagNameNS(W, "r")[0];
+    const basePr = firstRun && firstRun.getElementsByTagNameNS(W, "rPr")[0];
+    const run = (text, bold) => {
+      const r = make("r");
+      const rPr = basePr ? basePr.cloneNode(true) : make("rPr");
+      Array.from(rPr.childNodes).filter((c) => c.localName === "b" || c.localName === "bCs").forEach((c) => rPr.removeChild(c));
+      if (bold) {
+        const after = Array.from(rPr.childNodes).find((c) => c.localName !== "rStyle" && c.localName !== "rFonts");
+        rPr.insertBefore(make("b"), after || null);
+      }
+      r.appendChild(rPr);
+      text.split("\t").forEach((part, i) => {
+        if (i) r.appendChild(make("tab"));
+        const t = make("t");
+        t.setAttributeNS(XML_NS, "xml:space", "preserve");
+        t.textContent = part;
+        r.appendChild(t);
+      });
+      return r;
+    };
+    TEXT_EDITS[key].split("\n").filter((line) => line.trim() !== "").forEach((line) => {
+      const np = make("p");
+      const pPr = directChildren(p, "pPr")[0];
+      if (pPr) np.appendChild(pPr.cloneNode(true));
+      line.split("**").forEach((seg, i) => {
+        if (seg) np.appendChild(run(seg.replace(/\{([A-Z_]+\d*)\}/g, (m, k) => k in values ? values[k] : m), i % 2 === 1));
+      });
+      p.parentNode.insertBefore(np, p);
+    });
+    p.parentNode.removeChild(p);
+  });
+}
+
+/* The original text of each paragraph, with { } in place of the form details. */
+async function defaultTexts() {
+  const st = readState();
+  st.tokens = true;
+  st.org = "{PG}"; st.block = "{BLOCK}"; st.agree = "{AGREEMENT_DATE}"; st.meet = "{MEETING_DATE}";
+  st.members = st.members.map((m, i) => ({ ...m, name: `{NAME${i + 1}}`, rel: `{REL${i + 1}}`, guardian: `{GUARDIAN${i + 1}}`, custom: false }));
+  st.ages = st.members.map((m, i) => `{AGE${i + 1}}`);
+  st.defAddr = { ...st.defAddr, village: "{PRESIDENT_VILLAGE}" };
+  const { textParas } = await buildXml(st);
+  return textParas.map((p) => {
+    const segs = [];
+    for (const r of Array.from(p.getElementsByTagNameNS(W, "r"))) {
+      const text = Array.from(r.childNodes).map((c) => c.localName === "t" ? c.textContent : c.localName === "tab" ? "\t" : "").join("");
+      if (!text) continue;
+      const b = r.getElementsByTagNameNS(W, "b")[0];
+      const bold = !!b && !["0", "false"].includes(b.getAttributeNS(W, "val"));
+      const last = segs[segs.length - 1];
+      if (last && last.bold === bold) last.text += text; else segs.push({ text, bold });
+    }
+    return segs.map((x) => x.bold && x.text.trim() ? `**${x.text}**` : x.text).join("");
+  });
+}
+
+function setupTextEditor() {
+  const list = $("#txtList"), toggle = $("#txtToggle"), reset = $("#txtReset");
+  const store = () => { try { localStorage.setItem(TEXT_KEY, JSON.stringify(TEXT_EDITS)); } catch (_) {} };
+  let timer = null;
+  async function render() {
+    const defs = await defaultTexts();
+    list.innerHTML = "";
+    defs.forEach((def, i) => {
+      if (i === 0) return; // the removed "." paragraph
+      const label = document.createElement("label");
+      label.className = "field";
+      label.innerHTML = `<span>Paragraph ${i}</span>`;
+      const ta = document.createElement("textarea");
+      ta.value = i in TEXT_EDITS ? TEXT_EDITS[i] : def;
+      ta.rows = Math.min(12, Math.max(2, Math.ceil(ta.value.length / 45)));
+      ta.style.cssText = "width:100%;box-sizing:border-box;font:inherit;padding:8px;resize:vertical";
+      ta.addEventListener("input", (e) => {
+        e.stopPropagation();
+        if (ta.value === def) delete TEXT_EDITS[i]; else TEXT_EDITS[i] = ta.value;
+        store();
+        clearTimeout(timer);
+        timer = setTimeout(refresh, 600);
+      });
+      label.appendChild(ta);
+      list.appendChild(label);
+    });
+  }
+  toggle.addEventListener("click", async () => {
+    if (list.hidden) {
+      try { await render(); } catch (e) { $("#msg").textContent = "Error: " + e.message; return; }
+    }
+    list.hidden = !list.hidden;
+    reset.hidden = list.hidden;
+    toggle.textContent = list.hidden ? "Edit the text" : "Close editing";
+  });
+  reset.addEventListener("click", async () => {
+    if (!confirm("All your text changes will be removed and the original text restored. Continue?")) return;
+    TEXT_EDITS = {};
+    store();
+    await render();
+    refresh();
+  });
 }
 
 async function buildDocxBlob(st) {
@@ -1028,6 +1193,7 @@ function readState() {
     gap: parseFloat($("#gap").value) || 0,
     gap2: parseFloat($("#gap2").value) || 0,
     org: $("#org").value.trim(),
+    block: $("#block").value.trim(),
     agree,
     meet: $("#meetDate").value,
     defAddr: { ...S.defAddr },
@@ -1228,6 +1394,7 @@ async function onGenerate() {
     await fitSpacing(st);
     const blob = await buildDocxBlob(st);
     await download(blob, `${fileBase(st)}.docx`);
+    recordHistory(st.org, "Agreement", st.agree);
     $("#status").textContent = "File created. The download should start now." +
       (st.spill ? " Note: with this much blank space, the text of page 1 runs onto page 2, so the page 2 stamp space moves down. Reduce the blank space a little." : "");
   } catch (e) {
@@ -1294,6 +1461,7 @@ async function onPdf() {
       pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, 215.9, 279.4, undefined, "FAST");
     }
     await download(pdf.output("blob"), `${fileBase(st)}.pdf`);
+    recordHistory(st.org, "Agreement", st.agree);
     msg.textContent = "PDF created. The download should start now.";
   } catch (e) {
     msg.textContent = "Error: " + e.message;
@@ -1305,7 +1473,7 @@ async function onPdf() {
 /* ---------- auto-save ----------
    Everything typed is saved in this browser and filled in again the next time the file is opened. */
 const SAVE_KEY = "aop-agreement-generator-v1";
-const SAVE_FIELDS = ["gap", "gap2", "org", "agreeDate", "meetDate", "paperSize"];
+const SAVE_FIELDS = ["gap", "gap2", "org", "block", "agreeDate", "meetDate", "paperSize"];
 function saveForm() {
   try {
     const data = {
@@ -1348,6 +1516,7 @@ function resetForm() {
 }
 
 /* ---------- init ---------- */
+setupTextEditor();
 const restored = loadForm();
 applyPaper($("#paperSize").value);
 renderDefaultAddr();
@@ -1654,6 +1823,7 @@ if (restored) $("#status").textContent = "Your last saved details have been fill
     try {
       const blob = await buildDocx();
       await download(blob, fileName("docx"));
+      recordHistory(P.group, "Power of Attorney", P.date);
       st.textContent = "File created. The download should start now.";
     } catch (e) { st.textContent = "Error: " + e.message; }
     finally { btn.disabled = false; }
@@ -1690,6 +1860,7 @@ if (restored) $("#status").textContent = "Your last saved details have been fill
         pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, 210, 297, undefined, "FAST");
       }
       await download(pdf.output("blob"), fileName("pdf"));
+      recordHistory(P.group, "Power of Attorney", P.date);
       st.textContent = "PDF created. The download should start now.";
     } catch (e) { st.textContent = "Error: " + e.message; }
     finally { btn.disabled = false; }
@@ -1713,11 +1884,47 @@ if (restored) $("#status").textContent = "Your last saved details have been fill
 </script>
 
 <script>
+/* ===================== group history ===================== */
+const HIST_KEY = "aop_history_v1";
+function readHistory() {
+  try { const h = JSON.parse(localStorage.getItem(HIST_KEY) || "[]"); return Array.isArray(h) ? h : []; } catch (_) { return []; }
+}
+function writeHistory(h) { try { localStorage.setItem(HIST_KEY, JSON.stringify(h)); } catch (_) {} }
+function showHistory() {
+  const all = readHistory(), find = $("#histFind").value.trim().toLowerCase();
+  const day = (iso) => /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10).split("-").reverse().join("/") : "-";
+  const list = all.filter((e) => e.group.toLowerCase().includes(find));
+  $("#histCount").textContent = !all.length ? "No groups yet." : `${new Set(all.map((e) => e.group.toLowerCase())).size} group(s)`;
+  $("#histList").innerHTML = list.map((e) =>
+    `<li style="margin-bottom:10px"><strong>${esc(e.group)}</strong><br><span class="hint">${esc(e.type)}, dated ${day(e.date)}. Downloaded ${day(e.made)}.</span> ` +
+    `<button type="button" class="secondary" data-hist="${all.indexOf(e)}">Remove</button></li>`).join("");
+}
+function recordHistory(group, type, date) {
+  group = String(group || "").replace(/\s+/g, " ").trim();
+  if (!group) return;
+  const now = new Date();
+  const made = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  // one line per group and document type; the newest goes to the top
+  const rest = readHistory().filter((e) => !(e.type === type && e.group.toLowerCase() === group.toLowerCase()));
+  writeHistory([{ group, type, date, made }, ...rest]);
+  showHistory();
+}
+$("#histFind").addEventListener("input", showHistory);
+$("#histList").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-hist]");
+  if (!b) return;
+  if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again to remove"; return; }
+  const h = readHistory(); h.splice(Number(b.dataset.hist), 1); writeHistory(h); showHistory();
+});
+showHistory();
+</script>
+
+<script>
 /* ===================== saved details: keep, back up, restore ===================== */
 (function () {
   "use strict";
   const q = (sel) => document.querySelector(sel);
-  const KEYS = { aop: "aop-agreement-generator-v1", poa: "aop_poa_v1" };
+  const KEYS = { aop: "aop-agreement-generator-v1", poa: "aop_poa_v1", text: "aop-agreement-text-v1", history: "aop_history_v1" };
   const msg = (t) => { q("#bkMsg").textContent = t; };
   // ask the browser not to clear the saved details when it is short of space
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) {}
